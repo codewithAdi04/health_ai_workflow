@@ -1,0 +1,413 @@
+{
+  "meta": {
+    "instanceId": "health-ai-workflow-v1"
+  },
+  "nodes": [
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "trigger-node",
+      "name": "When clicking 'Execute workflow'",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Sample patient data processing\nconst patientData = {\n  symptoms: $input.first().json.symptoms || \"fever, cough, headache\",\n  temperature: $input.first().json.temperature || 101.2,\n  patientId: $input.first().json.patientId || \"P001\",\n  doctorEmail: $input.first().json.doctorEmail || \"doctor@hospital.com\"\n};\n\n// Prepare data for ML model\nconst healthInput = {\n  text: `Patient symptoms: ${patientData.symptoms}, Temperature: ${patientData.temperature}F`,\n  patient_id: patientData.patientId,\n  doctor_email: patientData.doctorEmail\n};\n\nreturn { json: healthInput };"
+      },
+      "id": "code-node",
+      "name": "Code",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [420, 300]
+    },
+    {
+      "parameters": {
+        "url": "https://api-inference.huggingface.co/models/microsoft/DialoGPT-medium",
+        "authentication": "headerAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer YOUR_HUGGING_FACE_TOKEN"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "inputs",
+              "value": "={{ $json.text }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "http-request-hf",
+      "name": "HTTP Request",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [600, 380]
+    },
+    {
+      "parameters": {
+        "url": "https://api-inference.huggingface.co/models/bert-base-uncased",
+        "authentication": "headerAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer YOUR_HUGGING_FACE_TOKEN"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "inputs",
+              "value": "={{ $json.text }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "http-request-hf2",
+      "name": "HTTP Request1",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [600, 520]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition1",
+              "leftValue": "={{ $json.confidence }}",
+              "rightValue": 0.8,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-node-1",
+      "name": "If1",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [800, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition2",
+              "leftValue": "={{ $json.predicted_condition }}",
+              "rightValue": "COVID|pneumonia|heart_attack",
+              "operator": {
+                "type": "string",
+                "operation": "regex"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-node-2",
+      "name": "If2",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [800, 180]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition3",
+              "leftValue": "={{ $json.urgency_level }}",
+              "rightValue": "high",
+              "operator": {
+                "type": "string",
+                "operation": "equal"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-node-3",
+      "name": "If",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1000, 240]
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "alert_type",
+              "value": "URGENT"
+            },
+            {
+              "name": "subject",
+              "value": "🚨 URGENT: Patient Health Alert - Immediate Attention Required"
+            },
+            {
+              "name": "email_body",
+              "value": "Dear Dr. {{ $json.doctor_name }},\n\nURGENT HEALTH ALERT\n\nPatient ID: {{ $json.patient_id }}\nPredicted Condition: {{ $json.predicted_condition }}\nConfidence Level: {{ $json.confidence }}%\nSymptoms: {{ $json.symptoms }}\nTimestamp: {{ $now }}\n\nThis patient requires immediate medical attention. Please review and take appropriate action.\n\nBest regards,\nAI Health Monitoring System"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "edit-fields-node",
+      "name": "Edit Fields",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.3,
+      "position": [1200, 280]
+    },
+    {
+      "parameters": {
+        "url": "https://api.sendgrid.com/v3/mail/send",
+        "authentication": "headerAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer YOUR_SENDGRID_API_KEY"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "personalizations",
+              "value": "=[{\"to\":[{\"email\":\"{{ $json.doctor_email }}\"}],\"subject\":\"{{ $json.subject }}\"}]"
+            },
+            {
+              "name": "from",
+              "value": "{\"email\":\"alerts@healthai-system.com\",\"name\":\"HealthAI Alert System\"}"
+            },
+            {
+              "name": "content",
+              "value": "=[{\"type\":\"text/plain\",\"value\":\"{{ $json.email_body }}\"}]"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "http-request-sendgrid",
+      "name": "HTTP Request2",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1400, 280]
+    },
+    {
+      "parameters": {
+        "url": "https://api.sendgrid.com/v3/mail/send",
+        "authentication": "headerAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer YOUR_SENDGRID_API_KEY"
+            }
+          ]
+        },
+        "sendBody": true,
+        "options": {}
+      },
+      "id": "http-request-sendgrid2",
+      "name": "HTTP Request3",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1200, 480]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Process ML model response and determine urgency\nconst mlResponse = $input.first().json;\nlet predictedCondition = \"unknown\";\nlet confidence = 0;\nlet urgencyLevel = \"low\";\n\n// Parse Hugging Face response\nif (mlResponse && mlResponse.length > 0) {\n  predictedCondition = mlResponse[0].label || \"unknown\";\n  confidence = Math.round((mlResponse[0].score || 0) * 100);\n}\n\n// Determine urgency based on condition and confidence\nconst highUrgencyConditions = [\"COVID\", \"pneumonia\", \"heart_attack\", \"stroke\", \"sepsis\"];\nconst mediumUrgencyConditions = [\"flu\", \"bronchitis\", \"hypertension\"];\n\nif (confidence > 80 && highUrgencyConditions.some(condition => \n  predictedCondition.toLowerCase().includes(condition.toLowerCase()))) {\n  urgencyLevel = \"high\";\n} else if (confidence > 60 && mediumUrgencyConditions.some(condition => \n  predictedCondition.toLowerCase().includes(condition.toLowerCase()))) {\n  urgencyLevel = \"medium\";\n}\n\nreturn {\n  json: {\n    predicted_condition: predictedCondition,\n    confidence: confidence,\n    urgency_level: urgencyLevel,\n    patient_id: $input.first().json.patient_id,\n    doctor_email: $input.first().json.doctor_email,\n    symptoms: $input.first().json.text,\n    timestamp: new Date().toISOString()\n  }\n};"
+      },
+      "id": "code-node-2",
+      "name": "Code1",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1000, 480]
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "options": {}
+      },
+      "id": "merge-node",
+      "name": "Append row in sheet",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 2.1,
+      "position": [400, 180]
+    }
+  ],
+  "connections": {
+    "When clicking 'Execute workflow'": {
+      "main": [
+        [
+          {
+            "node": "Code",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "HTTP Request1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "If1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request1": {
+      "main": [
+        [
+          {
+            "node": "If2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If1": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If2": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request3": {
+      "main": [
+        []
+      ]
+    },
+    "Code1": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "createdAt": "2024-01-15T10:00:00.000Z",
+      "updatedAt": "2024-01-15T10:00:00.000Z",
+      "id": "health-ai",
+      "name": "HealthAI"
+    }
+  ],
+  "triggerCount": 0,
+  "updatedAt": "2024-01-15T10:00:00.000Z",
+  "versionId": "health-ai-v1.0"
+}
